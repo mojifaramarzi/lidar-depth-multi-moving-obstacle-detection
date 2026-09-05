@@ -1,0 +1,76 @@
+cmake_minimum_required(VERSION 3.8)
+project(fusion_obstacle)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+find_package(ament_cmake REQUIRED)
+find_package(rclcpp REQUIRED)
+find_package(sensor_msgs REQUIRED)
+find_package(visualization_msgs REQUIRED)
+find_package(geometry_msgs REQUIRED)
+find_package(PCL REQUIRED COMPONENTS common io filters segmentation features)
+find_package(pcl_conversions REQUIRED)
+find_package(Eigen3 REQUIRED)
+find_package(CSF REQUIRED)
+
+find_package(tf2_ros REQUIRED)
+find_package(tf2_sensor_msgs REQUIRED)
+
+include_directories(
+  include
+  ${PCL_INCLUDE_DIRS}
+  ${EIGEN3_INCLUDE_DIRS}
+  ${CSF_INCLUDE_DIRS}
+)
+
+# ═══════════════════════════════════════════════════════════════
+#  نود اصلی لیدار
+# ═══════════════════════════════════════════════════════════════
+add_executable(ground_segmentation_node
+  src/ground_segmentation_ros.cpp
+  src/ground_segmentation.cpp
+)
+
+ament_target_dependencies(ground_segmentation_node
+  rclcpp
+  sensor_msgs
+  pcl_conversions
+)
+
+target_link_libraries(ground_segmentation_node
+  ${PCL_LIBRARIES}
+  CSF
+)
+
+# ═══════════════════════════════════════════════════════════════
+#  نود فیوژن + Obstacle Detection
+# ═══════════════════════════════════════════════════════════════
+add_executable(ground_segmentation_fusion_node
+  src/ground_segmentation_fusion_ros.cpp
+  src/ground_segmentation.cpp
+)
+
+ament_target_dependencies(ground_segmentation_fusion_node
+  rclcpp
+  sensor_msgs
+  pcl_conversions
+  tf2_ros
+  tf2_sensor_msgs
+  visualization_msgs
+  geometry_msgs
+)
+
+target_link_libraries(ground_segmentation_fusion_node
+  ${PCL_LIBRARIES}
+  CSF
+)
+
+ament_export_dependencies(rclcpp sensor_msgs pcl_conversions)
+
+install(TARGETS
+  ground_segmentation_node
+  ground_segmentation_fusion_node
+  DESTINATION lib/${PROJECT_NAME}
+)
+
+ament_package()
