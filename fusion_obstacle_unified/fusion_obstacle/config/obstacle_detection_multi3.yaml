@@ -1,0 +1,134 @@
+# ============================================================
+#  obstacle_detection_multi3.yaml — سناریوی سه جسم:
+#    دو جسم در 1.0 m + یک جسم در 2.5 m جلوی ربات (ربات متحرک/ایستا)
+#
+#  تفاوت‌های کلیدی با کانفیگ‌های قبلی:
+#    - SELF_FILTER_RANGE در کد از 1.0 → 0.6 م (جسم ۱متری حذف نمی‌شود)
+#    - obs.motion_filter_enable: false (جلوگیری از حذف اشتباه اجسام
+#      دورشونده در فریم ربات به‌عنوان «rear»)
+#    - max_range: 3.5 و غیرفعال شدن ROI محورهای x/y تا جسم 2.5m حذف نشود
+#    - آستانه‌های نزدیک‌تر/حساس‌تر برای اجسام ۱متری
+# ============================================================
+ground_segmentation_fusion_node:
+  ros__parameters:
+    # ── فیوژن ───────────────────────────────────────────────
+    algorithm: "csf"
+    lidar1_topic: "/airy1/points"
+    lidar2_topic: "/airy2/points"
+    depth_topic: "/camera/camera/depth/color/points"
+    target_frame: "base_link"
+    lidar_voxel_leaf: 0.05
+    depth_voxel_leaf: 0.05
+    max_range: 3.5             # [m] هر سه جسم (1, 1, 2.5m) داخل ROI
+    z_min_crop: -0.5           # [m] حذف کفِ سالن زیر سکو
+    min_process_interval: 0.10 # [s] throttle 10 Hz
+
+    # ── جبران حرکت / همگام‌سازی ─────────────────────────────
+    motion_compensation: false
+    fixed_frame: "odom"
+    depth_stamp_shift_ms: 0.0
+
+    # ── CSF ─────────────────────────────────────────────────
+    csf.cloth_resolution: 0.3
+    csf.invert_z: false
+    csf.class_threshold: 0.25
+    csf.iterations: 500
+    csf.normal_z_threshold: 0.92
+
+    # ── GEM ─────────────────────────────────────────────────
+    gem.invert_z: false
+    gem.lidar_height: 0.4
+    gem.cell_size: 0.15
+    gem.th_ground: 0.10
+    gem.th_height_diff: 0.30
+    gem.min_cell_points: 1
+    gem.smooth_radius: 1
+    gem.normal_k_search: 30
+    gem.normal_z_threshold: 0.92
+    gem.voxel_leaf_x: 0.05
+    gem.voxel_leaf_y: 0.05
+    gem.voxel_leaf_z: 0.02
+    gem.passthrough_min_z: -0.5
+    gem.passthrough_max_z: 0.5
+    gem.radius_search: 0.5
+    gem.min_neighbors: 2
+
+    # ── GPF ─────────────────────────────────────────────────
+    gpf.invert_z: false
+    gpf.ground_z_hint: 0.0
+    gpf.num_iter: 5
+    gpf.num_lpr: 200
+    gpf.th_seeds: 0.40
+    gpf.th_dist: 0.10
+    gpf.normal_k_search: 30
+    gpf.normal_z_threshold: 0.92
+    gpf.voxel_leaf_x: 0.05
+    gpf.voxel_leaf_y: 0.05
+    gpf.voxel_leaf_z: 0.02
+    gpf.passthrough_min_z: -0.5
+    gpf.passthrough_max_z: 0.5
+    gpf.radius_search: 0.5
+    gpf.min_neighbors: 2
+
+    # ── فیلتر چگالی پلاری ───────────────────────────────────
+    # radial_bin ریزتر (0.5→0.25) برای جداسازی بهتر اجسام ۱متری نزدیک به هم
+    obs.use_polar_filter: true
+    obs.polar_radial_bin: 0.25
+    obs.polar_angular_bin: 1.0
+    obs.polar_min_points: 2
+    obs.polar_far_range: 2.0     # جسم 2.5m با آستانه دور آسان‌تر عبور می‌کند
+    obs.polar_min_points_far: 1
+
+    # ── Adaptive Euclidean Clustering ───────────────────────
+    obs.adaptive_clustering: true
+    obs.cluster_eps_near: 0.12
+    obs.cluster_eps_slope: 0.03
+    obs.cluster_eps_max: 0.60
+    obs.cluster_eps_fixed: 0.25
+
+    # ── اندازه کلاستر ───────────────────────────────────────
+    obs.min_cluster_size: 5      # اجسام ۱متری پرنقطه‌اند؛ ۵ نقطه کافی است
+    obs.far_min_cluster_size: 3  # جسم 2.5m با نقاط کمتر هم پذیرفته می‌شود
+    obs.far_range: 2.0
+    obs.max_cluster_size: 100000
+
+    # ── فیلتر ابعادی ────────────────────────────────────────
+    obs.min_obstacle_height: 0.05
+    obs.max_obstacle_height: 1.50
+    obs.max_obstacle_width: 2.00
+    obs.max_obstacle_volume: 2.0
+    obs.wall_aspect_ratio: 3.0
+    obs.wall_min_width: 1.0
+
+    # ── ردیابی ──────────────────────────────────────────────
+    obs.enable_tracking: true
+    obs.min_track_hits: 1
+    obs.tracking_gate: 0.8
+    obs.track_max_age: 8
+    obs.min_range: 0.15
+    # ■ مهم برای سناریوی چندجسمه: فیلتر self/rear غیرفعال تا جسمِ
+    #   «دورشونده در فریم ربات» اشتباهی حذف نشود
+    obs.motion_filter_enable: false
+
+    # ── تشخیص شکل ───────────────────────────────────────────
+    obs.enable_shape_classification: true
+    obs.board_thickness_max: 0.08
+    obs.board_planarity_min: 0.75
+    obs.board_min_area: 0.04
+    obs.box_min_dim: 0.10
+    obs.box_max_dim: 1.50
+    obs.keep_boards_only: false
+    obs.keep_boxes_only: false
+
+    # ── ROI: فقط باند ارتفاع فعال ───────────────────────────
+    # ROI محورهای x/y قبلی (x در [-3,1]) جسم 2.5m را حذف می‌کرد!
+    # اگر به محدودهٔ افقی نیاز دارید، بازه را طوری بگذارید که هر سه جسم داخل باشند.
+    fusion.confirm_depth_with_lidar: false
+    fusion.use_passthrough: true
+    fusion.passthrough_field: "z"
+    fusion.passthrough_min: -0.5
+    fusion.passthrough_max: 1.5
+    fusion.use_passthrough2: false
+    fusion.use_passthrough3: false
+
+    obs.debug_mode: true

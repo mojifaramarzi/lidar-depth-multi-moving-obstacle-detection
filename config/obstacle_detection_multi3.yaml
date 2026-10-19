@@ -4,7 +4,7 @@
 #
 #  تفاوت‌های کلیدی با کانفیگ‌های قبلی:
 #    - SELF_FILTER_RANGE در کد از 1.0 → 0.6 م (جسم ۱متری حذف نمی‌شود)
-#    - obs.enable_motion_filter: false (جلوگیری از حذف اشتباه اجسام
+#    - obs.motion_filter_enable: false (جلوگیری از حذف اشتباه اجسام
 #      دورشونده در فریم ربات به‌عنوان «rear»)
 #    - max_range: 3.5 و غیرفعال شدن ROI محورهای x/y تا جسم 2.5m حذف نشود
 #    - آستانه‌های نزدیک‌تر/حساس‌تر برای اجسام ۱متری
@@ -102,12 +102,13 @@ ground_segmentation_fusion_node:
 
     # ── ردیابی ──────────────────────────────────────────────
     obs.enable_tracking: true
+    obs.min_track_hits: 1
     obs.tracking_gate: 0.8
     obs.track_max_age: 8
     obs.min_range: 0.15
     # ■ مهم برای سناریوی چندجسمه: فیلتر self/rear غیرفعال تا جسمِ
     #   «دورشونده در فریم ربات» اشتباهی حذف نشود
-    obs.enable_motion_filter: false
+    obs.motion_filter_enable: false
 
     # ── تشخیص شکل ───────────────────────────────────────────
     obs.enable_shape_classification: true
@@ -122,9 +123,12 @@ ground_segmentation_fusion_node:
     # ── ROI: فقط باند ارتفاع فعال ───────────────────────────
     # ROI محورهای x/y قبلی (x در [-3,1]) جسم 2.5m را حذف می‌کرد!
     # اگر به محدودهٔ افقی نیاز دارید، بازه را طوری بگذارید که هر سه جسم داخل باشند.
+    fusion.confirm_depth_with_lidar: false
     fusion.use_passthrough: true
     fusion.passthrough_field: "z"
     fusion.passthrough_min: -0.5
     fusion.passthrough_max: 1.5
     fusion.use_passthrough2: false
     fusion.use_passthrough3: false
+
+    obs.debug_mode: true

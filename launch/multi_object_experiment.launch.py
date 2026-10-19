@@ -16,7 +16,7 @@ from launch_ros.actions import Node
 TF_LAUNCH = os.path.expanduser('~/ros2_ws/src/fusion_obstacle/launch/all_sensors_tf.launch_after.py')
 CONFIG    = os.path.expanduser('~/ros2_ws/src/fusion_obstacle/config/obstacle_detection_multi3.yaml')
 FAKE_ODOM = os.path.expanduser('~/ros2_ws/fake_odom_publisher.py')
-DOCTOR    = os.path.join(os.path.dirname(__file__), '..', 'scripts', 'stamp_arrival_republisher.py')
+DOCTOR    = os.path.expanduser('~/ros2_ws/stamp_doctor.py')
 
 # ── تنظیمات آزمایش ─────────────────────────────────────────────────────
 START_TIME     = 1790342387.0
@@ -73,7 +73,9 @@ def generate_launch_description():
                 'distances_m': DISTANCES_M,          # ← جدید: لیست چند جسم
                 'distance_m': -1.0,                  # ← legacy، استفاده نمی‌شود
                 'approach_speed': APPROACH_SPEED,
-                'motion_start_time': -1.0,   # t0 = اولین فریم (یا START_TIME واقعی)
+                'motion_start_time': START_TIME,
+                'match_tolerance_m': 0.50,
+                'confirmation_frames': 2,
                 'use_sim_time': True,
             }],
             output='screen'),
