@@ -136,6 +136,7 @@ private:
     double sync_tol_;        // [s]
     double distance_m_;      // APPROACH: فاصلهٔ اولیهٔ مانع در شروع حرکت [m]
     std::vector<double> distances_m_; // legacy multi-object: initial distances [m]
+    std::vector<double> object_angles_deg_; // [FIX] سمت اشیاء distances_m [deg]
     bool range_only_mode_ = false;    // true = preserve moving_multi matching logic
                              // STATIC  : فاصلهٔ nominal ثابت (−1 = نامشخص)
     double approach_speed_;  // [m/s] سرعت ربات به سمت مانع (0 = سناریوی ثابت قبلی)

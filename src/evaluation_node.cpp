@@ -33,6 +33,7 @@ EvaluationNode::EvaluationNode()
     // STATIC  : فاصلهٔ nominal ثابت (−1 = نامشخص)
     declare_parameter("distance_m", -1.0);
     declare_parameter("distances_m", std::vector<double>{}); // legacy moving_multi
+    declare_parameter("object_angles_deg", std::vector<double>{}); // [FIX] سمت هر شیء [deg] — برای ساخت targets در range_only
     declare_parameter("approach_speed", 0.0);   // [m/s] سرعت ربات (0 = ثابت، رفتار قبلی)
     declare_parameter("motion_start_time", -1.0);  // [s] شروع حرکت (همان START_TIME فایل launch)
     declare_parameter("sensor", std::string(""));
@@ -72,6 +73,7 @@ EvaluationNode::EvaluationNode()
     get_parameter("sync_tolerance", sync_tol_);
     get_parameter("distance_m", distance_m_);
     get_parameter("distances_m", distances_m_);
+    get_parameter("object_angles_deg", object_angles_deg_);
     get_parameter("approach_speed", approach_speed_);
     get_parameter("motion_start_time", motion_start_time_);
     get_parameter("sensor", sensor_);
@@ -126,6 +128,15 @@ EvaluationNode::EvaluationNode()
     if (distance_m_ != -1.0) {
         targets_.push_back(ExpectedTarget{expected_angle_deg_, distance_m_});
     }
+    // ── FIX: ساخت targets از distances_m (moving_multi) ─────────────────────
+    // بدون این بلوک، در حالت range_only لیست اهداف خالی می‌ماند و
+    // detection rate / range error هرگز محاسبه نمی‌شود (targets: 0 expected)
+    for (size_t i = 0; i < distances_m_.size(); ++i) {
+        const double ang = (i < object_angles_deg_.size())
+                               ? object_angles_deg_[i] : 0.0;
+        targets_.push_back(ExpectedTarget{ang, distances_m_[i]});
+    }
+    // ── پایان FIX ────────────────────────────────────────────────────────────
     // اهداف اضافه: آرایه‌ها باید هم‌طول باشند
     const size_t n_extra = std::min(extra_target_angles_deg_.size(),
                                     extra_target_distances_m_.size());
