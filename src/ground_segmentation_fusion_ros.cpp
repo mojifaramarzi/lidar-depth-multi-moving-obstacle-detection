@@ -5,6 +5,10 @@
 #include <tf2/exceptions.h>
 #include <tf2_ros/buffer_interface.h>
 
+// زمان کل چرخهٔ پردازش (crop + segmentation + detection) برای evaluation_node
+static std::chrono::steady_clock::time_point g_pipeline_t0;
+static rclcpp::Publisher<std_msgs::msg::Float64>::SharedPtr g_pipeline_rt_pub;
+
 // ╔══════════════════════════════════════════════════════════════╗
 // ║  Plugin Implementations (CSF / GEM / GPF)                  ║
 // ╚══════════════════════════════════════════════════════════════╝
@@ -319,6 +323,7 @@ GroundSegmentationFusionNode::GroundSegmentationFusionNode()
     board_poses_pub_      = create_publisher<geometry_msgs::msg::PoseArray>("/board_poses", 10);
     box_poses_pub_        = create_publisher<geometry_msgs::msg::PoseArray>("/box_poses", 10);
     seg_runtime_pub_      = create_publisher<std_msgs::msg::Float64>("/seg_runtime_ms", 100);
+    g_pipeline_rt_pub     = create_publisher<std_msgs::msg::Float64>("/pipeline_runtime_ms", 100);
 
     // ── Subscribers ──────────────────────────────────────────────────────
     lidar1_sub_ = create_subscription<sensor_msgs::msg::PointCloud2>(
@@ -466,7 +471,6 @@ void GroundSegmentationFusionNode::declareObstacleParameters()
     declare_parameter("obs.track_max_age",        p.track_max_age);
     declare_parameter("obs.min_track_hits",       p.min_track_hits);
     declare_parameter("obs.motion_filter_enable", p.motion_filter_enable);
-    declare_parameter("obs.enable_motion_filter", p.motion_filter_enable); // legacy moving_multi
     declare_parameter("obs.mot_scene_vmin_on",    p.mot_scene_vmin_on);
     declare_parameter("obs.mot_scene_vmin_off",   p.mot_scene_vmin_off);
     declare_parameter("obs.mot_self_vmax",        p.mot_self_vmax);
@@ -555,7 +559,6 @@ void GroundSegmentationFusionNode::fetchObstacleParameters()
     get_parameter("obs.track_max_age",        p.track_max_age);
     get_parameter("obs.min_track_hits",       p.min_track_hits);
     get_parameter("obs.motion_filter_enable", p.motion_filter_enable);
-    get_parameter("obs.enable_motion_filter", p.motion_filter_enable); // legacy overrides new name if provided
     get_parameter("obs.mot_scene_vmin_on",    p.mot_scene_vmin_on);
     get_parameter("obs.mot_scene_vmin_off",   p.mot_scene_vmin_off);
     get_parameter("obs.mot_self_vmax",        p.mot_self_vmax);
@@ -707,6 +710,7 @@ void GroundSegmentationFusionNode::tryProcessFusion()
     has_last_process_  = true;
     last_ref_stamp_    = ref_stamp;
     has_last_ref_      = true;
+    g_pipeline_t0      = std::chrono::steady_clock::now();
 
     // ── انتخاب نزدیک‌ترین پیام هر سنسور به stamp مرجع ────────────────────
     auto lidar1_msg = nearestMsg(lidar1_buf_, ref_stamp);
@@ -832,6 +836,10 @@ void GroundSegmentationFusionNode::tryProcessFusion()
 
     // حتی اگر ابر مانع خالی باشد صدا زده می‌شود تا trackها coast کنند
     detectObstacles(result.obstacle, ref_header);
+    std_msgs::msg::Float64 cyc_msg;
+    cyc_msg.data = std::chrono::duration<double, std::milli>(
+        std::chrono::steady_clock::now() - g_pipeline_t0).count();
+    g_pipeline_rt_pub->publish(cyc_msg);
 
     // ── علامت‌گذاری stampهای پردازش‌شده برای هر سنسور ───────────────────
     last_fused_stamp_[static_cast<int>(SensorId::LIDAR1)] = rclcpp::Time(lidar1_msg->header.stamp);

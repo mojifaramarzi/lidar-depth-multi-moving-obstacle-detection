@@ -2,42 +2,15 @@
 #define EVALUATION_NODE_HPP_
 
 /******************************************************************************
- * EvaluationNode — نود ارزیابی (نسخه با ROI و معیار تشخیص/FP)
+ * EvaluationNode — نود ارزیابی (ROI + تشخیص/FP، تک‌هدف و چندهدف)
  *
- * تغییرات این نسخه (پروتکل ارزیابی — EVALUATION_PROTOCOL.md):
+ *  هدف ۰ = distance_m + expected_angle_deg ؛ اهداف اضافه = extra_target_angles_deg /
+ *  extra_target_distances_m. مدل حرکت: p_i(t) = p0_i − s(t)·h (h = جهت حرکت ربات،
+ *  پیش‌فرض هم‌جهت هدف ۰؛ approach_heading_deg برای تعیین صریح).
+ *  هر کاندید (CUBE داخل ROI) حداکثر به یک هدف match می‌شود؛ کاندید بدون هدف = FP.
  *
- *  [۱] تعریف رسمی ROI:
- *        roi_min/max_range      → بازهٔ شعاعی [m] از مبدأ base_link
- *        roi_min/max_angle_deg  → بازهٔ زاویه‌ای [deg] (۰ = جلو، مثبت = چپ/CCW)
- *        roi_min/max_z          → بازهٔ ارتفاع [m] در فریم base_link
- *      هر مارکر CUBE که داخل ROI باشد «کاندید» است؛ خارج از ROI نه تشخیص
- *      حساب می‌شود نه FP (نادیده گرفته می‌شود).
- *
- *  [۲] معیار «تشخیص» (Detected):
- *      هر هدف مورد انتظار (expected target) موقعیت مورد انتظارش را دارد:
- *        STATIC : (angle_i, distance_i) ثابت
- *        APPROACH: (angle_i, d0_i − v·(t−t0)) — نزدیک‌شونده با ربات
- *      یک کاندید «تشخیص» هدف است اگر فاصلهٔ سه‌بعدی‌اش از موقعیت مورد
- *      انتظار ≤ match_tolerance_m باشد (نزدیک‌ترین کاندید به هر هدف گرفته
- *      می‌شود؛ هر کاندید حداکثر به یک هدف نسبت داده می‌شود).
- *      confirmation_frames: هدف در فریم فعلی «تشخیص‌یافته» گزارش می‌شود
- *      اگر در همین فریم یا confirmation_frames−1 فریم اخیر حداقل یک‌بار
- *      match داشته باشد (جبران تأخیر تأیید ترک — min_track_hits نود پردازش).
- *
- *  [۳] معیار «False Positive»:
- *      هر کاندید داخل ROI که به هیچ هدفی match نشود = FP.
- *      FP Rate = نسبت فریم‌های دارای ≥۱ FP به فریم‌های ارزیابی‌شونده.
- *
- *  [۴] Raw false-positive points (خواستهٔ سوپروایزر):
- *      تاپیک obstacle_topic (همان /obstacle_cloud) «قبل از خوشه‌بندی»
- *      منتشر می‌شود؛ تعداد نقاط آن داخل ROI در هر فریم به‌عنوان
- *      raw_fp_points در frames.csv و جدول نتایج ثبت می‌شود — نشان می‌دهد
- *      چه حجمی از نقاط «خام» وارد مسیر خوشه‌بندی می‌شوند، قبل از اینکه
- *      فیلترهای بعدی آن‌ها را حذف کنند.
- *
- * خروجی‌ها در:  output_dir/<experiment_id>/
- *   frames.csv  timing.csv  summary.txt
- * و یک ردیف جمع در: output_dir/results_table.csv
+ *  این هدر با evaluation_node.cpp نسخهٔ چندهدفی هم‌خوان است
+ *  (approach_accel، roi_exclude_box، فریم‌های گمشده، e2e/pipeline latency، ...).
  ******************************************************************************/
 
 #include <rclcpp/rclcpp.hpp>
@@ -51,6 +24,7 @@
 #include <cstdint>
 #include <deque>
 #include <fstream>
+#include <limits>
 #include <map>
 #include <set>
 #include <string>
@@ -95,6 +69,7 @@ private:
     void obstacleCallback(const sensor_msgs::msg::PointCloud2::SharedPtr msg);
     void markersCallback(const visualization_msgs::msg::MarkerArray::SharedPtr msg);
     void segRuntimeCallback(const std_msgs::msg::Float64::SharedPtr msg);
+    void pipelineRuntimeCallback(const std_msgs::msg::Float64::SharedPtr msg);
 
     // ── همگام‌سازی پیام‌ها با stamp مشترک ─────────────────────────────────
     void tryProcessFrame();
@@ -103,15 +78,18 @@ private:
                                    const rclcpp::Time& stamp, double tol) const;
 
     // ── اجرای ارزیابی روی یک فریم همگام ────────────────────────────────────
-    void processFrameRangeOnly(const InputArrival& arrival,
-        const Timed<sensor_msgs::msg::PointCloud2>* ground,
-        const Timed<sensor_msgs::msg::PointCloud2>* obstacle,
-        const Timed<visualization_msgs::msg::MarkerArray>* markers);
-
     void processFrame(const InputArrival& arrival,
                       const Timed<sensor_msgs::msg::PointCloud2>* ground,
                       const Timed<sensor_msgs::msg::PointCloud2>* obstacle,
                       const Timed<visualization_msgs::msg::MarkerArray>* markers);
+
+    // ── مدل هدف / فریم‌های گمشده ───────────────────────────────────────────
+    double motionStartSec(double fallback_stamp) const;
+    // موقعیت مورد انتظار هدف i در base_link؛ خروجی = قابل‌ارزیابی بودن
+    bool   expectedPosAt(size_t i, double t_sec, double& x, double& y) const;
+    double expectedDistanceAt(size_t i, double t_sec) const;
+    bool   anyTargetEvaluableAt(double t_sec) const;
+    void   accountMissedFrames(double stamp_sec);
 
     // ── ابزارهای ROI ───────────────────────────────────────────────────────
     static bool markerInRoi(double x, double y, double z,
@@ -120,6 +98,12 @@ private:
                             double min_z, double max_z);
     static double pointRange(double x, double y);
     static double pointAngleDeg(double x, double y);
+    // جعبهٔ حذف [xmin,xmax,ymin,ymax,zmin,zmax]؛ خالی = هیچ نقطه‌ای حذف نمی‌شود
+    bool inExcludeBox(double x, double y, double z) const {
+        if (roi_exclude_box_.size() != 6) return false;
+        const auto& b = roi_exclude_box_;
+        return x >= b[0] && x <= b[1] && y >= b[2] && y <= b[3] && z >= b[4] && z <= b[5];
+    }
 
     // ── خروجی ──────────────────────────────────────────────────────────────
     void openCsvFiles();
@@ -134,39 +118,42 @@ private:
     std::string obstacle_topic_;
     std::string markers_topic_;
     double sync_tol_;        // [s]
-    double distance_m_;      // APPROACH: فاصلهٔ اولیهٔ مانع در شروع حرکت [m]
-    std::vector<double> distances_m_; // legacy multi-object: initial distances [m]
-    std::vector<double> object_angles_deg_; // [FIX] سمت اشیاء distances_m [deg]
-    bool range_only_mode_ = false;    // true = preserve moving_multi matching logic
-                             // STATIC  : فاصلهٔ nominal ثابت (−1 = نامشخص)
-    double approach_speed_;  // [m/s] سرعت ربات به سمت مانع (0 = سناریوی ثابت قبلی)
-    double motion_start_time_ = -1.0;  // [s] زمان شروع حرکت در دامنهٔ stamp (<0 = اولین فریم)
-    bool   use_x_distance_ = false;  // true = فاصله/خطا فقط روی محور x محاسبه شود
-    std::string sensor_;     // برچسب سنسور/پیکربندی (مثلاً fusion_2lidar_1depth)
-    std::string scenario_;   // برچسب سناریو (مثلاً approach_05mps)
+    double distance_m_;      // فاصلهٔ اولیهٔ هدف ۰ [m] (−1 = نامشخص)
+    double approach_speed_;  // [m/s] سرعت ربات (0 = ثابت)
+    double approach_accel_ = 0.0;        // [m/s^2] شتاب ذوزنقه‌ای (0 = پرش آنی)
+    double approach_heading_deg_ = -999.0;  // جهت حرکت ربات [deg]؛ −999 = هم‌جهت هدف ۰
+    double motion_start_time_ = -1.0;    // [s] زمان شروع حرکت در دامنهٔ stamp (<0 = اولین فریم)
+    bool   use_x_distance_ = false;
+    double frame_period_s_ = 0.10;       // دورهٔ نامی فریم برای تشخیص فریم گمشده
+    bool   dump_target_cloud_ = false;
+    double dump_window_m_ = 1.5;
+    double roi_max_abs_y_ = -1.0;        // ≤0 = خاموش
+    std::vector<double> roi_exclude_box_;
+    std::string sensor_;
+    std::string scenario_;
 
     // ── ROI (پروتکل §۱) ────────────────────────────────────────────────────
-    double roi_min_range_ = 0.30;    // [m]
-    double roi_max_range_ = 12.0;    // [m]
+    double roi_min_range_ = 0.30;
+    double roi_max_range_ = 12.0;
     double roi_min_angle_deg_ = -180.0;
     double roi_max_angle_deg_ =  180.0;
-    double roi_min_z_ = -0.50;       // [m]
-    double roi_max_z_ =  2.00;       // [m]
+    double roi_min_z_ = -0.50;
+    double roi_max_z_ =  2.00;
 
     // ── معیار تطبیق (پروتکل §۲) ────────────────────────────────────────────
-    double match_tolerance_m_ = 0.50;   // [m] حداکثر فاصلهٔ XY کاندید از هدف
-    double match_max_dz_m_    = 0.60;   // [m] حداکثر اختلاف z مرکز جعبه با ارتفاع مورد انتظار
-    double expected_target_z_m_ = 0.30; // [m] ارتفاع مورد انتظار مرکز جعبهٔ هدف
-    double expected_stop_distance_m_ = -1.0; // [m] APPROACH: فاصلهٔ توقف ربات (−1 = مدل بدون توقف)
-    int    confirmation_frames_ = 2;    // پنجرهٔ زمانی تأیید تشخیص [فریم]
-    bool   debug_match_ = false;        // لاگ تشخیصی تطبیق
-    bool   include_coasted_ = false;    // شمارش ترک‌های coasted به‌عنوان تشخیص (پروتکل)
-    double expected_angle_deg_ = 0.0;   // سمت هدف اصلی [deg]
-    std::vector<double> extra_target_angles_deg_;     // اهداف اضافه
-    std::vector<double> extra_target_distances_m_;    // فاصلهٔ نامینال هر هدف اضافه
+    double match_tolerance_m_ = 0.50;
+    double match_max_dz_m_    = 0.60;
+    double expected_target_z_m_ = 0.30;
+    double expected_stop_distance_m_ = -1.0;
+    int    confirmation_frames_ = 2;
+    bool   debug_match_ = false;
+    bool   include_coasted_ = false;
+    double expected_angle_deg_ = 0.0;
+    std::vector<double> extra_target_angles_deg_;
+    std::vector<double> extra_target_distances_m_;
 
     // ── وضعیت سناریوی approach ─────────────────────────────────────────────
-    double first_input_stamp_sec_ = -1.0;  // stamp اولین فریم ورودی (t0)
+    double first_input_stamp_sec_ = -1.0;
     bool   has_first_det_ = false;
     double first_det_range_ = std::numeric_limits<double>::quiet_NaN();
     double min_det_range_   = std::numeric_limits<double>::infinity();
@@ -180,39 +167,53 @@ private:
     std::uint64_t next_arrival_id_ = 1;
 
     // ── وضعیت تطبیق هدف-به-کاندید (تأیید زمانی) ─────────────────────────────
-    std::vector<std::deque<bool>> target_match_windows_;  // یک پنجره به ازای هر هدف
-    std::vector<ExpectedTarget> targets_;                 // هدف‌های ساخته‌شده از پارامترها
+    std::vector<std::deque<bool>> target_match_windows_;
+    std::vector<ExpectedTarget> targets_;
+
+    // ── شمارنده‌های هر هدف (چندهدفی) ───────────────────────────────────────
+    std::vector<long> tgt_eval_;          // فریم‌های پردازش‌شدهٔ قابل‌ارزیابی
+    std::vector<long> tgt_det_;           // از آن‌ها confirmed
+    std::vector<long> tgt_missed_eval_;   // فریم‌های گمشدهٔ قابل‌ارزیابی (شکست)
 
     // ── داده‌های جمع‌شده برای summary ─────────────────────────────────────
     std::vector<double> latency_ms_vec_;
-    std::vector<double> seg_rt_ms_vec_;   // runtime اندازه‌گیری‌شده داخل نود segmentation
-    std::vector<int>    det_count_vec_;   // تعداد مارکرهای CUBE در هر فریم
-    std::vector<double> det_range_vec_;   // فاصلهٔ تشخیص منتخب در هر فریم [m]
-    std::vector<double> range_err_vec_;   // |فاصلهٔ اندازه‌شده − فاصلهٔ مورد انتظار| [m]
-
-    // per-object statistics for range_only_mode_ (moving_multi compatibility)
-    std::vector<std::vector<double>> det_range_per_obj_;
-    std::vector<std::vector<double>> range_err_per_obj_;
-    std::vector<char>    has_first_det_per_obj_;
-    std::vector<double>  first_det_range_per_obj_;
-    std::vector<double>  min_det_range_per_obj_;
-    std::vector<long>    frames_with_det_per_obj_;
-    std::vector<long>   n_input_vec_;     // تعداد نقاط ابر ورودی در هر فریم
+    std::vector<double> e2e_latency_ms_vec_;   // fused_cloud → markers
+    std::vector<double> seg_rt_ms_vec_;
+    std::vector<double> pipeline_ms_vec_;      // کل چرخهٔ نود فیوژن
+    std::vector<int>    det_count_vec_;
+    std::vector<double> det_range_vec_;
+    std::vector<double> range_err_vec_;
+    std::vector<long>   n_input_vec_;
     std::vector<long>   n_ground_vec_;
     std::vector<long>   n_obstacle_vec_;
     long frame_count_   = 0;
-    long latency_invalid_n_ = 0; // نمونه‌های منفی (تحویل نامرتب زیر فشار صف)
+    long latency_invalid_n_ = 0;
+    long e2e_invalid_n_ = 0;
+
+    // ── فریم‌های گمشده / سلامت پخش bag ─────────────────────────────────────
+    double last_input_stamp_sec_ = -1.0;
+    double last_stamp_sec_ = -1.0;
+    long   bag_restarts_ = 0;
+    long   frames_missed_total_ = 0;
+    long   frames_missed_evaluable_ = 0;
+    long   gap_discontinuities_ = 0;
+    bool   time_domain_mismatch_ = false;
+
+    // ── تشخیص علامت محور x ─────────────────────────────────────────────────
+    double matched_x_sum_ = 0.0;
+    long   matched_x_n_ = 0;
+    long   mirrored_x_hits_ = 0;
 
     // ── معیارهای ROI/تشخیص/FP (پروتکل §۲-§۴) ────────────────────────────────
-    long frames_evaluable_ = 0;    // فریم‌هایی که حداقل یک هدف ارزیابی‌شونده داشتند
-    long frames_detected_  = 0;    // فریم‌هایی با ≥۱ هدف confirmed-detected
-    long frames_with_fp_   = 0;    // فریم‌هایی با ≥۱ FP داخل ROI
-    long total_matched_    = 0;    // مجموع matchهای هدف-کاندید
-    long total_fp_markers_ = 0;    // مجموع FPها
-    std::vector<long>   n_in_roi_vec_;      // کاندیدهای داخل ROI در هر فریم
-    std::vector<long>   raw_fp_points_vec_; // نقاط obstacle_cloud داخل ROI (قبل خوشه‌بندی)
-    std::vector<double> det_rate_per_frame_; // نرخ تشخیص فریم (matched/targets_evaluable)
-    std::vector<int>    fp_count_per_frame_; // تعداد FP در هر فریم
+    long frames_evaluable_ = 0;
+    long frames_detected_  = 0;
+    long frames_with_fp_   = 0;
+    long total_matched_    = 0;
+    long total_fp_markers_ = 0;
+    std::vector<long>   n_in_roi_vec_;
+    std::vector<long>   raw_fp_points_vec_;
+    std::vector<double> det_rate_per_frame_;
+    std::vector<int>    fp_count_per_frame_;
 
     // ── فایل‌ها ────────────────────────────────────────────────────────────
     std::ofstream f_frames_, f_timing_, f_summary_;
@@ -226,6 +227,7 @@ private:
     rclcpp::Subscription<sensor_msgs::msg::PointCloud2>::SharedPtr sub_obstacle_;
     rclcpp::Subscription<visualization_msgs::msg::MarkerArray>::SharedPtr sub_markers_;
     rclcpp::Subscription<std_msgs::msg::Float64>::SharedPtr sub_seg_rt_;
+    rclcpp::Subscription<std_msgs::msg::Float64>::SharedPtr sub_pipeline_rt_;
 };
 
 #endif // EVALUATION_NODE_HPP_
