@@ -53,6 +53,7 @@ EvaluationNode::EvaluationNode()
     declare_parameter("dump_window_m", 1.5);
     // راهروی عرضی ROI حول مسیر ربات [m]؛ ≤0 = خاموش (کل ±زاویه‌ها)
     declare_parameter("roi_max_abs_y_m", -1.0);
+    declare_parameter("min_evaluable_forward_m", 0.1);   // [m] هدف نزدیک‌تر از این (نقطهٔ کور/عبور کرده) ارزیابی نمی‌شود
     // جعبهٔ حذف از ROI [xmin,xmax,ymin,ymax,zmin,zmax]؛ خالی = خاموش
     declare_parameter("roi_exclude_box", std::vector<double>{});
     declare_parameter("use_x_distance", false);   // true = فاصله فقط روی محور x (نه hypot)
@@ -102,6 +103,7 @@ EvaluationNode::EvaluationNode()
     get_parameter("dump_target_cloud", dump_target_cloud_);
     get_parameter("dump_window_m", dump_window_m_);
     get_parameter("roi_max_abs_y_m", roi_max_abs_y_);
+    get_parameter("min_evaluable_forward_m", min_evaluable_forward_m_);
     get_parameter("roi_exclude_box", roi_exclude_box_);
     if (!roi_exclude_box_.empty() && roi_exclude_box_.size() != 6) {
         RCLCPP_WARN(get_logger(), "roi_exclude_box باید ۶ مقدار داشته باشد؛ نادیده گرفته شد");
@@ -290,7 +292,8 @@ void EvaluationNode::openCsvFiles()
                  "cand_x,cand_y,cand_z,dxy_to_target,dz_to_target,"
                  "frames_missed_before,n_markers,"
                  "marker0_x,marker0_y,marker0_z,marker1_x,marker1_y,marker1_z,"
-                 "marker2_x,marker2_y,marker2_z\n";
+                 "marker2_x,marker2_y,marker2_z,marker3_x,marker3_y,marker3_z,"
+                 "marker4_x,marker4_y,marker4_z,marker5_x,marker5_y,marker5_z\n";
 
     f_timing_.open(exp_dir_ + "/timing.csv");
     f_timing_ << "stamp_sec,pipeline_latency_ms\n";
@@ -418,7 +421,7 @@ bool EvaluationNode::expectedPosAt(size_t i, double t_sec, double& x, double& y)
     const double hx = std::cos(hd), hy = std::sin(hd);
     x -= travelled * hx;
     y -= travelled * hy;
-    return (x * hx + y * hy) >= 0.1;
+    return (x * hx + y * hy) >= min_evaluable_forward_m_;
 }
 
 // فاصلهٔ (range) مورد انتظار هدف i؛ برای هدف غیرقابل‌ارزیابی 0
@@ -688,8 +691,32 @@ void EvaluationNode::processFrame(
 
     // ── FP: کاندیدهای داخل ROI که به هدفی match نشدند (پروتکل §۳) ──────────
     long n_fp = 0;
-    for (size_t ci = 0; ci < candidates.size(); ++ci)
-        if (!cand_matched[ci]) n_fp++;
+    // کاندیدی که نزدیک هدفِ «غیر-evaluable» (نقطهٔ کور/نزدیک‌تر از min_evaluable_forward_m) است،
+    // خود جسم است نه FP؛ فقط در DR شمرده نمی‌شود.
+    for (size_t ci = 0; ci < candidates.size(); ++ci) {
+        if (cand_matched[ci]) continue;
+        bool absorbed = false;
+        for (size_t ti = 0; ti < targets_.size() && !absorbed; ++ti) {
+            if (target_evaluable[ti] || !std::isfinite(exp_x[ti])) continue;
+            absorbed = std::hypot(candidates[ci].x - exp_x[ti],
+                                  candidates[ci].y - exp_y[ti]) <= match_tolerance_m_;
+        }
+        if (!absorbed) {
+            n_fp++;
+            // لاگ هر FP: موقعیت + نزدیک‌ترین هدف (evaluable) + فاصلهٔ XY
+            static std::ofstream f_fp(exp_dir_ + "/fp_markers.csv");
+            static bool fp_header = false;
+            if (!fp_header) { f_fp << "stamp_sec,x,y,z,nearest_target,dxy\n"; fp_header = true; }
+            double best = 1e9; int bi = -1;
+            for (size_t ti = 0; ti < targets_.size(); ++ti) {
+                if (!target_evaluable[ti] || !std::isfinite(exp_x[ti])) continue;
+                const double d = std::hypot(candidates[ci].x - exp_x[ti], candidates[ci].y - exp_y[ti]);
+                if (d < best) { best = d; bi = static_cast<int>(ti); }
+            }
+            f_fp << std::fixed << std::setprecision(3) << stamp_sec << "," << candidates[ci].x << ","
+                 << candidates[ci].y << "," << candidates[ci].z << "," << bi << "," << best << std::endl;
+        }
+    }
 
     // ── دیباگ تطبیق: نزدیک‌ترین کاندید به هدف ۰ + فواصلش ────────────────────
     double dbg_x = std::numeric_limits<double>::quiet_NaN();
@@ -881,7 +908,7 @@ void EvaluationNode::processFrame(
         f_frames_ << ",,,,,";
     }
     f_frames_ << "," << missed_before_row << "," << marker_pos.size();
-    for (size_t i = 0; i < 3; ++i) {
+    for (size_t i = 0; i < 6; ++i) {
         if (i < marker_pos.size())
             f_frames_ << "," << std::setprecision(3)
                       << marker_pos[i][0] << "," << marker_pos[i][1] << "," << marker_pos[i][2];

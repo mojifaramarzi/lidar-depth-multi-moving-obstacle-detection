@@ -209,11 +209,16 @@ private:
     rclcpp::Publisher<geometry_msgs::msg::PoseArray>::SharedPtr board_poses_pub_;   // فقط صفحه‌ها
     rclcpp::Publisher<geometry_msgs::msg::PoseArray>::SharedPtr box_poses_pub_;     // فقط جعبه‌ها
     rclcpp::Publisher<std_msgs::msg::Float64>::SharedPtr seg_runtime_pub_;  // runtime سگمنتاسیون [ms]
+    rclcpp::Publisher<std_msgs::msg::Float64>::SharedPtr pipeline_runtime_pub_;  // کل زمان یک چرخه: شروع پردازش → انتشار مارکرها [ms]
 
     // ── Parameters ───────────────────────────────────────────────────────
     std::string lidar1_topic_;     // پیش‌فرض: /airy1/points  (frame: airy1_link)
     std::string lidar2_topic_;     // پیش‌فرض: /airy2/points  (frame: airy2_link)
     std::string depth_topic_;      // پیش‌فرض: /camera/camera/depth/color/points
+    // ── فعال/غیرفعال کردن هر سنسور (false = عدم subscribe و عدم انتظار در sync) ──
+    bool   enable_lidar1_ = true;
+    bool   enable_lidar2_ = true;
+    bool   enable_depth_  = true;
     std::string target_frame_;     // پیش‌فرض: base_link (باید با فریم فایل‌های GT یکی باشد)
     double lidar_voxel_leaf_;
     double depth_voxel_leaf_;
@@ -282,6 +287,20 @@ private:
     // جبران حرکت ربات با TF پیشرفته از طریق فریم ثابت
     bool        use_motion_comp_ = false;
     std::string fixed_frame_     = "odom";
+
+    // ── سنسور اصلی + کنترل هم‌زمانی ──────────────────────────────────────
+    // فقط callback سنسور اصلی (اولین سنسور فعال) پردازش را شروع می‌کند؛ پس هر فریم
+    // لیدار دقیقاً یک‌بار پردازش می‌شود و stamp خروجی = stamp سنسور اصلی است.
+    SensorId primarySensor() const {
+        return enable_lidar1_ ? SensorId::LIDAR1
+             : enable_lidar2_ ? SensorId::LIDAR2 : SensorId::DEPTH;
+    }
+    bool   require_all_sensors_ = true;
+    double max_sync_diff_      = 0.0;    // [s] ≤0 = خاموش
+    long   sync_skip_count_    = 0;
+    long   sync_ok_count_      = 0;
+    double sync_diff_sum_ms_   = 0.0;
+    double sync_diff_max_ms_   = 0.0;
 
     long tf_drop_count_ = 0;             // فریم‌های قطره‌شده به علت TF
     long motion_comp_fallback_count_ = 0; // دفعاتی که جبران حرکت در دسترس نبود

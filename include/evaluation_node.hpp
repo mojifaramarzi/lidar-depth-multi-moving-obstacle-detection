@@ -121,6 +121,7 @@ private:
     double distance_m_;      // فاصلهٔ اولیهٔ هدف ۰ [m] (−1 = نامشخص)
     double approach_speed_;  // [m/s] سرعت ربات (0 = ثابت)
     double approach_accel_ = 0.0;        // [m/s^2] شتاب ذوزنقه‌ای (0 = پرش آنی)
+    double min_evaluable_forward_m_ = 0.1;  // [m] حداقل فاصلهٔ جلوی ربات برای evaluable بودن هدف
     double approach_heading_deg_ = -999.0;  // جهت حرکت ربات [deg]؛ −999 = هم‌جهت هدف ۰
     double motion_start_time_ = -1.0;    // [s] زمان شروع حرکت در دامنهٔ stamp (<0 = اولین فریم)
     bool   use_x_distance_ = false;

@@ -543,6 +543,24 @@ void EvaluationNode::processFrame(
     for (size_t ci = 0; ci < candidates.size(); ++ci)
         if (!cand_matched[ci]) n_fp++;
 
+    // لاگ هر FP: موقعیت + نزدیک‌ترین هدف + فاصلهٔ XY (fp_markers.csv)
+    static std::ofstream f_fp(exp_dir_ + "/fp_markers.csv");
+    static bool fp_header = false;
+    if (!fp_header) { f_fp << "stamp_sec,x,y,z,nearest_target,dxy\n"; fp_header = true; }
+    for (size_t ci = 0; ci < candidates.size(); ++ci) {
+        if (cand_matched[ci]) continue;
+        double best = 1e9; int bi = -1;
+        for (size_t ti = 0; ti < targets_.size(); ++ti) {
+            if (!target_evaluable[ti]) continue;
+            const double th = targets_[ti].angle_deg * M_PI / 180.0;
+            const double d = std::hypot(candidates[ci].x - expected_dist[ti] * std::cos(th),
+                                        candidates[ci].y - expected_dist[ti] * std::sin(th));
+            if (d < best) { best = d; bi = static_cast<int>(ti); }
+        }
+        f_fp << std::fixed << std::setprecision(3) << stamp_sec << "," << candidates[ci].x << ","
+             << candidates[ci].y << "," << candidates[ci].z << "," << bi << "," << best << std::endl;
+    }
+
     // ── دیباگ تطبیق: نزدیک‌ترین کاندید به هدف ۰ + فواصلش ────────────────────
     double dbg_x = std::numeric_limits<double>::quiet_NaN();
     double dbg_y = std::numeric_limits<double>::quiet_NaN();

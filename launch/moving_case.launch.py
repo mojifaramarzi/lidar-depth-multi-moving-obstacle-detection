@@ -11,6 +11,8 @@
 #      ros2 bag play <bag> --clock --topics /airy1/points /airy2/points /camera/camera/depth/color/points
 #
 # case ∈ wood0 | wood90 | abzar0 | abzar90 | danger      algorithm ∈ csf | gem | gpf
+# sweep جسم کوتاه (مثلاً ۴ سانت): low_band:=0.10|0.05|0.03  min_h:=0.02  min_cluster:=3  voxel:=0.02  run_id:=lb003
+#          (خالی = مقدار yaml؛ فقط وقتی داده شوند override می‌شوند)
 # اختیاری: t0:=<stamp شروع حرکت> (اگر دامنهٔ زمانی bag با جدول نمی‌خواند؛ فیلتر و ارزیابی هر دو عوض می‌شوند)،
 #          low_band:=0.10 (همان low_band_min برای هر سه الگوریتم؛ خالی = مقدار جدول هر case)،
 #          coasted:=false (marker ترک‌های coasted شمرده نشود)،
@@ -93,9 +95,9 @@ CASES['multi3'] = dict(
     bag='move_blue_box_250cm_wood_100cm_danger_100cm',
     low_band={'csf': 0.10, 'gem': 0.10, 'gpf': 0.10},
     p2_max={'csf': -0.60, 'gem': -0.60, 'gpf': -0.60},
-    flt=dict(speed=0.4, t0=1790342919.6, d0=2.9, stop=0.9, margin=0.3),
+    flt=dict(speed=0.3, t0=1790342919.6, d0=2.9, stop=0.9, margin=0.3),
     y_gate=(-1.0, 1.4), mot_vmin_on=None,
-    ev=dict(tag='multi3', scenario='multi3_approach', dist=3.0, speed=0.4,
+    ev=dict(tag='multi3', scenario='multi3_approach', dist=3.0, speed=0.3,
             start=1790342919.6, stop=0.85, angle=173.6, heading=180.0,
             extra=[(-162.8, 1.42), (144.9, 1.65)]))
 
@@ -172,6 +174,7 @@ def eval_params(c, algo, accel, dump, exclude=True, coasted=True, run_id='001'):
     if e.get('extra'):          # اجسام اضافه (چندجسمی)
         p['extra_target_angles_deg'] = [float(a) for a, _ in e['extra']]
         p['extra_target_distances_m'] = [float(d) for _, d in e['extra']]
+        p['min_evaluable_forward_m'] = 0.4   # مرکز مارکر نزدیک‌تر از ۰٫۴ m به ربات در نقطهٔ کور است
     if 'heading' in e:          # جهت حرکت ربات؛ نگذاری = هم‌جهت هدف ۰
         p['approach_heading_deg'] = float(e['heading'])
     if exclude:
@@ -201,9 +204,12 @@ def _setup(context):
     dyn = LaunchConfiguration('dyn').perform(context).lower() == 'true'
     c = {**c, 'raw': LaunchConfiguration('raw').perform(context).lower() == 'true'}
     over = {}
-    for arg, key in (('hits', 'obs.min_track_hits'), ('age', 'obs.track_max_age')):
+    for arg, key, cast in (('hits', 'obs.min_track_hits', int), ('age', 'obs.track_max_age', int),
+                           ('min_h', 'obs.min_obstacle_height', float),     # sweep اجسام کوتاه
+                           ('min_cluster', 'obs.min_cluster_size', int),
+                           ('voxel', 'lidar_voxel_leaf', float)):
         v = LaunchConfiguration(arg).perform(context).strip()
-        if v: over[key] = int(v)
+        if v: over[key] = cast(v)
     c = {**c, 'obs_over': over}
     t0 = LaunchConfiguration('t0').perform(context).strip()
     if t0:
@@ -239,6 +245,9 @@ def generate_launch_description():
         DeclareLaunchArgument('raw', default_value='false'),
         DeclareLaunchArgument('hits', default_value=''),
         DeclareLaunchArgument('age', default_value=''),
+        DeclareLaunchArgument('min_h', default_value=''),
+        DeclareLaunchArgument('min_cluster', default_value=''),
+        DeclareLaunchArgument('voxel', default_value=''),
         DeclareLaunchArgument('dump', default_value='false'),
         DeclareLaunchArgument('exclude', default_value='true'),
         DeclareLaunchArgument('coasted', default_value='true'),
